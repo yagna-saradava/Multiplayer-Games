@@ -9,6 +9,7 @@ Dependencies (add to your uv project):
 import base64
 import io
 
+import fixPkgResources
 import face_recognition
 import numpy as np
 from PIL import Image
@@ -34,7 +35,7 @@ def get_face_encoding(image_data):
     try:
         image_bytes = _to_bytes(image_data)
         image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-        image_np = np.array(image)
+        image_np = np.ascontiguousarray(np.array(image, dtype=np.uint8))
 
         face_locations = face_recognition.face_locations(image_np)
         if not face_locations:

@@ -2,25 +2,18 @@ import logging
 from pathlib import Path
 import pymongo
 import sqlalchemy
-from sqlalchemy.orm import declarative_base
 import csv
 import aiohttp
 import asyncio
 from sqlalchemy.orm.session import sessionmaker
-from facial_recognition_module import get_face_encoding
 from datetime import datetime, timezone
 import time
 import hashlib
 
-Base = declarative_base()
-SEMAPHORE = asyncio.Semaphore(30)
-class User(Base):
-	__tablename__ = "users"
-	uid = sqlalchemy.Column(sqlalchemy.Integer, primary_key=True, autoincrement=True)
-	name = sqlalchemy.Column(sqlalchemy.String(50), nullable=False)
-	elo_rating = sqlalchemy.Column(sqlalchemy.Integer, default=1200)
-	is_online = sqlalchemy.Column(sqlalchemy.Boolean, default=False)
-	url = sqlalchemy.Column(sqlalchemy.String(100), nullable=False)
+from utils.facial_recognition_module import get_face_encoding
+from config import User, Base, SQL_URL, faceCollection as mongoColl
+
+SEMAPHORE = asyncio.Semaphore(5)
 
 logging.basicConfig(
 	level=logging.INFO,
@@ -30,20 +23,13 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 def getSQLConnection():
-	SQL_URL = "mysql+pymysql://avnadmin:AVNS_v5oeK0WD3-bN449iA0E@user-website-data-yagnasaradava-62ab.a.aivencloud.com:23092/defaultdb"
+	# create a separate engine for harvestor instead of importing from config.py as it requires heavy traffic so that u don't get TimeOut Error
 	engine = sqlalchemy.create_engine(
 		SQL_URL,
 		pool_size=50,
 		pool_recycle=2000
 	)
 	return engine
-
-def getMongoConnection() -> pymongo.collection.Collection:
-	MONGO_URL = "mongodb+srv://yagnasaradava_db_user:ISS_Project2026@cluster0.ubszu1l.mongodb.net/?appName=Cluster0"
-	mongoClient = pymongo.MongoClient(MONGO_URL)
-
-	mongoClient["game_db"]["profile_images"].create_index("uid", unique=True)
-	return mongoClient["game_db"]["profile_images"]
 
 async def fetchImage(session: aiohttp.ClientSession, row: dict[str,str]):
 	path = f"https://{row["website_url"]}/images/pfp.jpg"
@@ -84,10 +70,10 @@ def updateSQL(engine: sqlalchemy.engine.base.Engine, SessionLocal: sessionmaker,
 		session.execute(upsertStmt)
 		session.commit()
 
-def updateMongo(client: pymongo.collection.Collection, imageBytes: bytes, row: dict[str,str]) -> list | str:
+def updateMongo(imageBytes: bytes, row: dict[str,str]) -> list | str:
 	# first check using image hash whether the image is changed or not
 	imageHash = hashlib.sha512(imageBytes).hexdigest()
-	exists = client.find_one({"uid": row["uid"]}, {"imageHash": 1})
+	exists = mongoColl.find_one({"uid": row["uid"]}, {"imageHash": 1})
 	if exists and exists.get("imageHash") == imageHash:
 		log.info(f"{row["uid"]}: Image unchanged, skipping MongoDB update")
 		return "UNCHANGED"
@@ -95,7 +81,7 @@ def updateMongo(client: pymongo.collection.Collection, imageBytes: bytes, row: d
 	encoded = get_face_encoding(imageBytes)
 	encodedList = encoded.tolist() if encoded is not None else None
 
-	client.update_one({"uid": row["uid"]}, {
+	mongoColl.update_one({"uid": row["uid"]}, {
 			"$set": {
 				"uid": row["uid"],
 				"encoding": encodedList,
@@ -107,7 +93,7 @@ def updateMongo(client: pymongo.collection.Collection, imageBytes: bytes, row: d
 
 	return encodedList
 
-async def processStudent(session: aiohttp.ClientSession, row: dict[str,str], sqlEngine: sqlalchemy.engine.base.Engine, SessionLocal: sessionmaker, mongoColl: pymongo.collection.Collection) -> str:
+async def processStudent(session: aiohttp.ClientSession, row: dict[str,str], sqlEngine: sqlalchemy.engine.base.Engine, SessionLocal: sessionmaker) -> str:
 	imageBytes = await fetchImage(session, row)
 	if imageBytes is None:
 		return "FETCH_ERROR"
@@ -116,7 +102,7 @@ async def processStudent(session: aiohttp.ClientSession, row: dict[str,str], sql
 
 	# run updateMnogo in thread
 	loop = asyncio.get_event_loop()
-	encoded = await loop.run_in_executor(None, updateMongo, mongoColl, imageBytes, row)
+	encoded = await loop.run_in_executor(None, updateMongo, imageBytes, row)
 	if encoded == "UNCHANGED":
 		return "UNCHANGED"
 	
@@ -131,10 +117,9 @@ async def processStudent(session: aiohttp.ClientSession, row: dict[str,str], sql
 	return "OK"
 
 async def main():
-	csv_path = Path("batch_data.csv")
+	csv_path = Path("utils/batch_data.csv")
 	sqlEngine = getSQLConnection()
-	mongoColl = getMongoConnection()
-	SessionLocal = sessionmaker(bind=sqlEngine)
+	SessionLocal = sessionmaker(bind=sqlEngine)	# same with SessionLocal since config.py contains SessionLocal = sessionmaker(..., bind=engine), importing and using it from config.py will use global engine (the one from config.py)
 
 	# Read CSV File and store it in dictionary
 	with open(csv_path, "r", newline="", encoding="utf-8") as f:
@@ -142,37 +127,10 @@ async def main():
 	log.info(f"Successfully loaded data from {csv_path}\n")
 
 	startTime = time.perf_counter()
-
-	# errorImageFetch = []
-	# errorDetectFace = []
-	# # Process each row i.e. each student
-	# for row in data:
-	# 	print("==============")
-	# 	print(f"* {row["uid"]} *")
-	# 	print("==============")
-
-	# 	# Fetch Image
-	# 	message = fetchImage(row["website_url"])
-	# 	if message != None:
-	# 		log.info(f"Image fetched successfully from https://{row["website_url"]}/images/pfp.jpg")
-
-	# 		# Update SQL
-	# 		updateSQL(sqlEngine, SessionLocal, row)
-	# 		log.info(f"Successfully updated SQL database")
-
-	# 		# Update Mongo Encoding
-	# 		encoded = updateMongo(mongoColl, message, row)
-	# 		if encoded is None:
-	# 			log.error(f"No face detected in image found at https://{row["website_url"]}/images/pfp.jpg - Encoding stored as None")
-	# 			errorDetectFace.append(row["uid"])
-	# 		else:
-	# 			log.info(f"Successfully updated face encoding in MongoDB")
-	# 	else:
-	# 		errorImageFetch.append(row["uid"])
 	
 	# Process all students simultaneously
 	async with aiohttp.ClientSession() as session:
-		tasks = [processStudent(session, row, sqlEngine, SessionLocal, mongoColl) for row in data]
+		tasks = [processStudent(session, row, sqlEngine, SessionLocal) for row in data]
 		results = await asyncio.gather(*tasks)
 	
 	# log results

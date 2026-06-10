@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Two-Player Games | Login</title>
+    <link rel="stylesheet" href="/static/css/arena.css"> <link rel="stylesheet" href="/static/css/login.css">
+    <link rel="icon" href="/static/controller+game+gamepad+play+icon-1320168052000707267_0px.svg" type="image/svg+xml">
+</head>
+<body>
+    <div class="login-viewport">
+        <div class="grid-ambient"></div>
+
+        <div class="terminal-box">
+            <div class="terminal-header">
+                <span class="system-status-dot"></span>
+                <h2>IDENTITY SCANNER</h2>
+                <p class="system-sub">Security Authentication</p>
+            </div>
+
+            <div class="viewfinder-container">
+                <div class="viewfinder-corner top-left"></div>
+                <div class="viewfinder-corner top-right"></div>
+                <div class="viewfinder-corner bottom-left"></div>
+                <div class="viewfinder-corner bottom-right"></div>
+                
+                <div class="scanner-laser" id="laser"></div>
+
+                <video id="webcam" autoplay playsinline muted></video>
+                
+                <canvas id="capture-canvas" style="display:none;"></canvas>
+
+                <div class="terminal-log-overlay" id="status-log">
+                    System Ready // Awaiting Target Input
+                </div>
+            </div>
+
+            <div class="terminal-actions">
+                <button class="auth-trigger-btn" id="scan-btn">INITIALIZE SCAN</button>
+                <div class="utility-links">
+                    <a href="/static/leaderboard.html" class="abort-link">◄ Return to Global Leaderboard</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/login.js"></script>
+</body>
+</html>
